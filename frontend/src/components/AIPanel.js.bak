@@ -1,0 +1,1083 @@
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { addToCart, checkAvailability, creditCheck, createOrder, signContract, applyDiscount, viewCart } from '../services/api';
+import { useCart } from '../context/CartContext';
+import { useAuth } from '../context/AuthContext';
+
+const API_BASE = '/api';
+
+const LANG_OPTIONS = [
+  { code: 'en', label: 'EN', flag: '🇬🇧', name: 'English' },
+  { code: 'fi', label: 'FI', flag: '🇫🇮', name: 'Suomi' },
+  { code: 'sv', label: 'SV', flag: '🇸🇪', name: 'Svenska' },
+  { code: 'no', label: 'NO', flag: '🇳🇴', name: 'Norsk' },
+];
+
+const GREETINGS = {
+  en: `👋 **Welcome to TelecomHub!** I'm your personal AI Assistant.\n\nI can help you:\n• 🔍 Find the perfect plan for your needs\n• 💰 Show prices & active deals\n• 🛒 Add products to your cart\n• ✅ Complete checkout & sign your contract\n\n**What are you looking for today?**`,
+  fi: `👋 **Tervetuloa TelecomHubiin!** Olen henkilökohtainen tekoälyassistenttisi.\n\nVoin auttaa sinua:\n• 🔍 Löytämään sopivimman liittymän\n• 💰 Näyttämään hinnat ja tarjoukset\n• 🛒 Lisäämään tuotteita ostoskoriin\n• ✅ Suorittamaan kassan ja allekirjoittamaan sopimuksen\n\n**Mitä etsit tänään?**`,
+  sv: `👋 **Välkommen till TelecomHub!** Jag är din personliga AI-assistent.\n\nJag kan hjälpa dig:\n• 🔍 Hitta rätt abonnemang\n• 💰 Visa priser och erbjudanden\n• 🛒 Lägga till produkter i kundvagnen\n• ✅ Slutföra kassan och signera avtalet\n\n**Vad letar du efter idag?**`,
+  no: `👋 **Velkommen til TelecomHub!** Jeg er din personlige AI-assistent.\n\nJeg kan hjelpe deg:\n• 🔍 Finne riktig abonnement\n• 💰 Vise priser og tilbud\n• 🛒 Legge til produkter i handlekurven\n• ✅ Fullføre kassen og signere kontrakten\n\n**Hva leter du etter i dag?**`,
+};
+
+const PLACEHOLDERS = {
+  en: 'Ask anything — plans, pricing, add to cart, checkout…',
+  fi: 'Kysy mitä vain — liittymät, hinnat, lisää koriin…',
+  sv: 'Fråga om allt — abonnemang, priser, lägg i kundvagn…',
+  no: 'Spør om alt — abonnementer, priser, legg i handlekurv…',
+};
+
+const THINKING = { en: 'Thinking…', fi: 'Mietitään…', sv: 'Tänker…', no: 'Tenker…' };
+
+const QUICK_SUGGESTIONS = {
+  en: ['📶 Best broadband', '📱 5G plans', '💼 Business plans', '🎁 Current deals', '🛒 My cart', '💳 Checkout'],
+  fi: ['📶 Paras laajakaista', '📱 5G-liittymät', '💼 Yritysliittymät', '🎁 Tarjoukset', '🛒 Ostoskorini', '💳 Kassalle'],
+  sv: ['📶 Bästa bredband', '📱 5G-abonnemang', '💼 Företagsabonnemang', '🎁 Erbjudanden', '🛒 Min kundvagn', '💳 Kassa'],
+  no: ['📶 Beste bredbånd', '📱 5G-abonnementer', '💼 Bedriftsabonnementer', '🎁 Tilbud', '🛒 Min handlekurv', '💳 Kasse'],
+};
+
+// ── AI Avatar SVG — Circuit Eye ───────────────────────────────────────────────
+function AIAvatar({ size = 32, animate = true }) {
+  const uid = `av${size}`;
+  return (
+    <svg width={size} height={size} viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg" style={{ display: 'block', borderRadius: '50%' }}>
+      <defs>
+        <clipPath id={uid}><circle cx="30" cy="30" r="29"/></clipPath>
+      </defs>
+
+      {/* Background */}
+      <circle cx="30" cy="30" r="30" fill="#0c0b2e"/>
+      <circle cx="30" cy="30" r="28" fill="#131142" stroke="#4338ca" strokeWidth="1.5"/>
+
+      {/* Circuit grid */}
+      <g clipPath={`url(#${uid})`} stroke="#1e1c52" strokeWidth="0.7">
+        <line x1="2" y1="18" x2="58" y2="18"/>
+        <line x1="2" y1="30" x2="58" y2="30"/>
+        <line x1="2" y1="42" x2="58" y2="42"/>
+        <line x1="18" y1="2" x2="18" y2="58"/>
+        <line x1="30" y1="2" x2="30" y2="58"/>
+        <line x1="42" y1="2" x2="42" y2="58"/>
+      </g>
+
+      {/* Corner bracket markers */}
+      <path d="M8,13 L4,13 L4,9"   fill="none" stroke="#6366f1" strokeWidth="1.3" strokeLinecap="round"/>
+      <path d="M52,13 L56,13 L56,9" fill="none" stroke="#6366f1" strokeWidth="1.3" strokeLinecap="round"/>
+      <path d="M8,47 L4,47 L4,51"  fill="none" stroke="#6366f1" strokeWidth="1.3" strokeLinecap="round"/>
+      <path d="M52,47 L56,47 L56,51" fill="none" stroke="#6366f1" strokeWidth="1.3" strokeLinecap="round"/>
+
+      {/* Eyelid shape */}
+      <ellipse cx="30" cy="30" rx="20" ry="13" fill="#1a174a" stroke="#5b5fe8" strokeWidth="1.3"/>
+
+      {/* Iris */}
+      <circle cx="30" cy="30" r="9.5" fill="#2a2680" stroke="#818cf8" strokeWidth="1.3"/>
+
+      {/* Iris lines */}
+      <line x1="30" y1="20.5" x2="30" y2="39.5" stroke="#5b5fe8" strokeWidth="0.6" opacity="0.5"/>
+      <line x1="20.5" y1="30" x2="39.5" y2="30" stroke="#5b5fe8" strokeWidth="0.6" opacity="0.5"/>
+      <line x1="23.3" y1="23.3" x2="36.7" y2="36.7" stroke="#5b5fe8" strokeWidth="0.6" opacity="0.35"/>
+      <line x1="36.7" y1="23.3" x2="23.3" y2="36.7" stroke="#5b5fe8" strokeWidth="0.6" opacity="0.35"/>
+
+      {/* Pupil white */}
+      <circle cx="30" cy="30" r="4.8" fill="#dde4ff"/>
+      {/* Pupil dark */}
+      <circle cx="30" cy="30" r="2.8" fill="#0c0b2e"/>
+      {/* Pupil glint */}
+      <circle cx="27.5" cy="27.8" r="1.2" fill="white" opacity="0.7"/>
+
+      {/* Pulsing ring when animate */}
+      {animate && (
+        <circle cx="30" cy="30" r="5" fill="none" stroke="#a5b4fc" strokeWidth="0.9">
+          <animate attributeName="r"       values="5;8;5"     dur="2.6s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0.8;0;0.8" dur="2.6s" repeatCount="indefinite"/>
+        </circle>
+      )}
+
+      {/* Scan line */}
+      <line x1="10" y1="34" x2="50" y2="34" stroke="#7c7fff" strokeWidth="0.7" opacity="0.3"/>
+
+      {/* Tiny circuit nodes at corners */}
+      <circle cx="18" cy="18" r="1.5" fill="#4338ca" stroke="#818cf8" strokeWidth="0.5"/>
+      <circle cx="42" cy="18" r="1.5" fill="#4338ca" stroke="#818cf8" strokeWidth="0.5"/>
+      <circle cx="18" cy="42" r="1.5" fill="#4338ca" stroke="#818cf8" strokeWidth="0.5"/>
+      <circle cx="42" cy="42" r="1.5" fill="#4338ca" stroke="#818cf8" strokeWidth="0.5"/>
+    </svg>
+  );
+}
+
+// ── Markdown-like rich text renderer ─────────────────────────────────────────
+function RichText({ text }) {
+  if (!text) return null;
+  const lines = text.split('\n');
+  const elements = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    // Horizontal rule
+    if (/^---+$/.test(line.trim())) {
+      elements.push(<hr key={i} style={RS.hr} />);
+      i++; continue;
+    }
+
+    // H1 ## heading
+    if (line.startsWith('## ')) {
+      elements.push(
+        <div key={i} style={RS.h2}>{renderInline(line.slice(3))}</div>
+      );
+      i++; continue;
+    }
+
+    // H2 ### heading
+    if (line.startsWith('### ')) {
+      elements.push(
+        <div key={i} style={RS.h3}>{renderInline(line.slice(4))}</div>
+      );
+      i++; continue;
+    }
+
+    // Price card: lines starting with 💳 or 📦
+    if (/^[📦💳🏷️]/.test(line) && line.includes('€')) {
+      elements.push(
+        <div key={i} style={RS.priceCard}>{renderInline(line)}</div>
+      );
+      i++; continue;
+    }
+
+    // Bullet list item
+    if (/^[•\-\*] /.test(line)) {
+      const bulletLines = [];
+      while (i < lines.length && /^[•\-\*] /.test(lines[i])) {
+        bulletLines.push(lines[i].replace(/^[•\-\*] /, ''));
+        i++;
+      }
+      elements.push(
+        <ul key={`ul-${i}`} style={RS.ul}>
+          {bulletLines.map((b, bi) => (
+            <li key={bi} style={RS.li}>{renderInline(b)}</li>
+          ))}
+        </ul>
+      );
+      continue;
+    }
+
+    // Numbered list
+    if (/^\d+\. /.test(line)) {
+      const numLines = [];
+      while (i < lines.length && /^\d+\. /.test(lines[i])) {
+        numLines.push(lines[i].replace(/^\d+\. /, ''));
+        i++;
+      }
+      elements.push(
+        <ol key={`ol-${i}`} style={RS.ol}>
+          {numLines.map((b, bi) => (
+            <li key={bi} style={RS.li}>{renderInline(b)}</li>
+          ))}
+        </ol>
+      );
+      continue;
+    }
+
+    // Callout box: lines starting with ℹ️ ⚠️ ✅ ❌ 🎉 💡
+    if (/^[ℹ️⚠️✅❌🎉💡🔥🎯]/.test(line) && line.length > 3) {
+      elements.push(
+        <div key={i} style={{
+          ...RS.callout,
+          ...(line.startsWith('✅') ? RS.calloutSuccess :
+              line.startsWith('❌') ? RS.calloutError :
+              line.startsWith('⚠️') ? RS.calloutWarn :
+              line.startsWith('🎉') || line.startsWith('🔥') ? RS.calloutPromo : RS.calloutInfo)
+        }}>
+          {renderInline(line)}
+        </div>
+      );
+      i++; continue;
+    }
+
+    // Empty line → spacer
+    if (line.trim() === '') {
+      elements.push(<div key={i} style={{ height: 6 }} />);
+      i++; continue;
+    }
+
+    // Normal paragraph
+    elements.push(
+      <p key={i} style={RS.p}>{renderInline(line)}</p>
+    );
+    i++;
+  }
+
+  return <div style={RS.root}>{elements}</div>;
+}
+
+function renderInline(text) {
+  // **bold**, *italic*, `code`, [text](url) — basic inline markdown
+  const parts = [];
+  const regex = /(\*\*(.+?)\*\*|\*(.+?)\*|`(.+?)`|\[(.+?)\]\((.+?)\))/g;
+  let last = 0, m;
+  while ((m = regex.exec(text)) !== null) {
+    if (m.index > last) parts.push(text.slice(last, m.index));
+    if (m[2]) parts.push(<strong key={m.index} style={{ fontWeight: 700 }}>{m[2]}</strong>);
+    else if (m[3]) parts.push(<em key={m.index}>{m[3]}</em>);
+    else if (m[4]) parts.push(<code key={m.index} style={RS.code}>{m[4]}</code>);
+    else if (m[5]) parts.push(<a key={m.index} href={m[6]} style={RS.link} target="_blank" rel="noreferrer">{m[5]}</a>);
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts.length ? parts : text;
+}
+
+const RS = {
+  root: { fontSize: 13.5, lineHeight: 1.65, color: '#1e293b' },
+  h2: { fontWeight: 800, fontSize: 15, color: '#4f46e5', marginBottom: 6, marginTop: 4 },
+  h3: { fontWeight: 700, fontSize: 13.5, color: '#334155', marginBottom: 4, marginTop: 6, borderBottom: '1px solid #e2e8f0', paddingBottom: 3 },
+  p: { margin: '2px 0', lineHeight: 1.65 },
+  ul: { margin: '4px 0', paddingLeft: 18 },
+  ol: { margin: '4px 0', paddingLeft: 20 },
+  li: { marginBottom: 3, lineHeight: 1.6 },
+  hr: { border: 'none', borderTop: '1px solid #e2e8f0', margin: '8px 0' },
+  priceCard: {
+    background: 'linear-gradient(135deg, #f0f9ff, #e0f2fe)',
+    border: '1px solid #bae6fd', borderRadius: 10,
+    padding: '8px 12px', margin: '6px 0', fontWeight: 600, fontSize: 13,
+    color: '#0c4a6e',
+  },
+  callout: {
+    borderRadius: 10, padding: '8px 12px', margin: '6px 0',
+    fontSize: 13, fontWeight: 500,
+  },
+  calloutSuccess: { background: '#f0fdf4', border: '1px solid #86efac', color: '#166534' },
+  calloutError:   { background: '#fef2f2', border: '1px solid #fca5a5', color: '#991b1b' },
+  calloutWarn:    { background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e' },
+  calloutPromo:   { background: 'linear-gradient(135deg,#fdf4ff,#fae8ff)', border: '1px solid #d8b4fe', color: '#6b21a8' },
+  calloutInfo:    { background: '#f0f9ff', border: '1px solid #bae6fd', color: '#0c4a6e' },
+  code: { background: '#f1f5f9', padding: '1px 5px', borderRadius: 4, fontFamily: 'monospace', fontSize: 12 },
+  link: { color: '#4f46e5', textDecoration: 'underline' },
+};
+
+// ── Product Card rendered inside chat ─────────────────────────────────────────
+function ProductCard({ product, onAdd, isAdding }) {
+  return (
+    <div style={PC.card}>
+      <div style={PC.left}>
+        <div style={PC.icon}>{
+          product.category?.includes('Broadband') || product.category?.includes('Fiber') ? '📶' :
+          product.category?.includes('Mobile') ? '📱' :
+          product.category?.includes('TV') ? '📺' :
+          product.category?.includes('Business') ? '💼' :
+          product.category?.includes('IoT') ? '🏠' :
+          product.category?.includes('Roaming') ? '🌍' : '⭐'
+        }</div>
+        <div>
+          <div style={PC.name}>{product.product_name}</div>
+          <div style={PC.desc}>{product.description}</div>
+        </div>
+      </div>
+      <div style={PC.right}>
+        <div style={PC.price}>€{product.price?.toFixed(2)}</div>
+        <div style={PC.cycle}>{product.billing_cycle === 'one-time' ? 'one-time' : '/mo'}</div>
+        <button
+          onClick={() => onAdd(product)}
+          disabled={isAdding}
+          style={{ ...PC.btn, ...(isAdding ? PC.btnDisabled : {}) }}
+        >
+          {isAdding ? '⏳' : '🛒 Add'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const PC = {
+  card: {
+    display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+    background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12,
+    padding: '10px 12px', margin: '4px 0',
+    boxShadow: '0 1px 4px rgba(0,0,0,0.05)',
+    gap: 8,
+  },
+  left: { display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 },
+  icon: { fontSize: 22, flexShrink: 0 },
+  name: { fontWeight: 700, fontSize: 13, color: '#1e293b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
+  desc: { fontSize: 11, color: '#64748b', marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 180 },
+  right: { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', flexShrink: 0, gap: 2 },
+  price: { fontWeight: 800, fontSize: 15, color: '#4f46e5' },
+  cycle: { fontSize: 10, color: '#94a3b8' },
+  btn: {
+    background: 'linear-gradient(135deg,#4f46e5,#7c3aed)', color: '#fff',
+    border: 'none', borderRadius: 8, padding: '5px 10px',
+    fontSize: 11, fontWeight: 700, cursor: 'pointer', marginTop: 2,
+  },
+  btnDisabled: { background: '#cbd5e1', cursor: 'not-allowed' },
+};
+
+// ── Checkout Step Card rendered inside chat ────────────────────────────────────
+function CheckoutStepCard({ step, data, onAction, loading }) {
+  const [form, setForm] = useState(data || {});
+
+  const update = (k, v) => setForm(f => ({ ...f, [k]: v }));
+
+  if (step === 'address') {
+    return (
+      <div style={CK.card}>
+        <div style={CK.title}>📍 Service Address</div>
+        <input style={CK.input} placeholder="Street address" value={form.street || ''}
+          onChange={e => update('street', e.target.value)} />
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input style={CK.input} placeholder="City" value={form.city || ''}
+            onChange={e => update('city', e.target.value)} />
+          <input style={{ ...CK.input, width: 100 }} placeholder="Postal" value={form.postal_code || ''}
+            onChange={e => update('postal_code', e.target.value)} />
+        </div>
+        <select style={CK.input} value={form.country || 'Finland'} onChange={e => update('country', e.target.value)}>
+          {['Finland','Sweden','Norway','Denmark','Estonia'].map(c => <option key={c}>{c}</option>)}
+        </select>
+        <button style={CK.btn} disabled={loading || !form.street || !form.city || !form.postal_code}
+          onClick={() => onAction('check_availability', form)}>
+          {loading ? '⏳ Checking…' : '✅ Check Availability'}
+        </button>
+      </div>
+    );
+  }
+
+  if (step === 'identity') {
+    const isDealer = data?.user_type === 'dealer';
+    const val = form.ssn || form.company_code || '';
+    const valid = val.replace(/[^a-zA-Z0-9]/g, '').length > 5;
+    return (
+      <div style={CK.card}>
+        <div style={CK.title}>🔐 Identity Verification</div>
+        <p style={{ fontSize: 12, color: '#64748b', margin: '0 0 10px' }}>
+          {isDealer ? 'Enter your company code (>5 alphanumeric chars)' : 'Enter your SSN (>5 alphanumeric chars)'}
+        </p>
+        <input style={CK.input}
+          placeholder={isDealer ? 'Company code e.g. FI12345678' : 'SSN e.g. 131052-308T'}
+          value={val}
+          onChange={e => update(isDealer ? 'company_code' : 'ssn', e.target.value)} />
+        {val && (
+          <div style={{ fontSize: 12, color: valid ? '#059669' : '#dc2626', marginBottom: 8 }}>
+            {valid ? '✅ Valid format' : '⚠️ Need more than 5 alphanumeric characters'}
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button style={{ ...CK.btn, background: '#6366f1' }} disabled={loading || !val}
+            onClick={() => onAction('credit_check_only', form)}>
+            🔍 Credit Check
+          </button>
+          <button style={CK.btn} disabled={loading || !valid}
+            onClick={() => onAction('verify_identity', form)}>
+            {loading ? '⏳ Verifying…' : '🔐 Verify & Continue'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (step === 'review') {
+    return (
+      <div style={CK.card}>
+        <div style={CK.title}>🧾 Order Review</div>
+        {data?.items?.map((item, i) => (
+          <div key={i} style={CK.reviewRow}>
+            <span>{item.product_name}</span>
+            <span style={{ fontWeight: 700, color: '#4f46e5' }}>€{item.price?.toFixed(2)}/mo</span>
+          </div>
+        ))}
+        <div style={{ ...CK.reviewRow, borderTop: '2px solid #e2e8f0', marginTop: 6, paddingTop: 8, fontWeight: 800 }}>
+          <span>Total</span>
+          <span style={{ color: '#4f46e5' }}>€{data?.total?.toFixed(2)}/mo</span>
+        </div>
+        <button style={CK.btn} disabled={loading}
+          onClick={() => onAction('place_order', {})}>
+          {loading ? '⏳ Placing order…' : '🎉 Place Order & Sign Contract'}
+        </button>
+      </div>
+    );
+  }
+
+  if (step === 'success') {
+    return (
+      <div style={{ ...CK.card, background: 'linear-gradient(135deg,#f0fdf4,#dcfce7)', border: '1px solid #86efac' }}>
+        <div style={{ fontSize: 32, textAlign: 'center', marginBottom: 8 }}>🎉</div>
+        <div style={{ ...CK.title, color: '#166534', textAlign: 'center' }}>Order Placed!</div>
+        <p style={{ fontSize: 12, color: '#166534', textAlign: 'center', margin: '0 0 12px' }}>
+          Your contract has been signed. Order #{data?.order_id}
+        </p>
+        <button style={{ ...CK.btn, background: '#059669' }}
+          onClick={() => window.location.href = `/contract?order_id=${data?.order_id}`}>
+          📄 View Contract
+        </button>
+      </div>
+    );
+  }
+
+  return null;
+}
+
+const CK = {
+  card: {
+    background: '#fafafa', border: '1px solid #e2e8f0', borderRadius: 14,
+    padding: 14, margin: '6px 0', display: 'flex', flexDirection: 'column', gap: 8,
+  },
+  title: { fontWeight: 800, fontSize: 14, color: '#1e293b', marginBottom: 4 },
+  input: {
+    padding: '8px 10px', border: '1.5px solid #e2e8f0', borderRadius: 8,
+    fontSize: 13, fontFamily: 'inherit', outline: 'none', width: '100%',
+    boxSizing: 'border-box',
+  },
+  btn: {
+    background: 'linear-gradient(135deg,#4f46e5,#7c3aed)', color: '#fff',
+    border: 'none', borderRadius: 9, padding: '9px 14px',
+    fontSize: 13, fontWeight: 700, cursor: 'pointer', flex: 1,
+  },
+  reviewRow: {
+    display: 'flex', justifyContent: 'space-between',
+    fontSize: 13, padding: '4px 0',
+  },
+};
+
+// ── Main AIPanel component ────────────────────────────────────────────────────
+export default function AIPanel() {
+  const [open, setOpen]           = useState(false);
+  const [lang, setLang]           = useState('en');
+  const [messages, setMessages]   = useState([]);
+  const [input, setInput]         = useState('');
+  const [loading, setLoading]     = useState(false);
+  const [addingIds, setAddingIds] = useState(new Set());
+  const [toast, setToast]         = useState('');
+  const [toastType, setToastType] = useState('info');
+  const [supportedLangs, setSupportedLangs] = useState(LANG_OPTIONS);
+  const [provider, setProvider]   = useState('');
+  const [checkoutState, setCheckoutState] = useState({
+    step: null, addressData: null, verified: false, orderId: null,
+  });
+  const bottomRef  = useRef(null);
+  const inputRef   = useRef(null);
+  const historyRef = useRef([]);
+  const { refreshCart } = useCart();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+
+  // Fetch AI config on mount
+  useEffect(() => {
+    fetch(`${API_BASE}/ai/config`)
+      .then(r => r.json())
+      .then(cfg => {
+        if (cfg.supported_languages) {
+          const filtered = LANG_OPTIONS.filter(l => cfg.supported_languages.includes(l.code));
+          setSupportedLangs(filtered.length ? filtered : LANG_OPTIONS);
+        }
+        if (cfg.provider) setProvider(cfg.provider);
+      })
+      .catch(() => {});
+  }, []);
+
+  // Greeting on lang change
+  useEffect(() => {
+    if (messages.length <= 1) {
+      setMessages([{ role: 'ai', text: GREETINGS[lang] || GREETINGS.en }]);
+      historyRef.current = [];
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lang]);
+
+  // Init on open
+  useEffect(() => {
+    if (open && messages.length === 0)
+      setMessages([{ role: 'ai', text: GREETINGS[lang] || GREETINGS.en }]);
+    if (open) setTimeout(() => inputRef.current?.focus(), 120);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, loading]);
+
+  const showToast = useCallback((msg, type = 'info', duration = 3500) => {
+    setToast(msg); setToastType(type);
+    setTimeout(() => setToast(''), duration);
+  }, []);
+
+  const addAiMessage = useCallback((text, extra = {}) => {
+    setMessages(m => [...m, { role: 'ai', text, ...extra }]);
+  }, []);
+
+  // ── Cart helpers ────────────────────────────────────────────────────────────
+  const executeCartActions = useCallback(async (actions) => {
+    if (!actions?.length) return null;
+    const results = [];
+    for (const act of actions) {
+      if (act.action !== 'add_to_cart') continue;
+      const id = act.variant_id;
+      setAddingIds(s => new Set(s).add(id));
+      try {
+        await addToCart({ product_id: act.product_id, variant_id: act.variant_id, quantity: 1 });
+        await refreshCart();
+        results.push(`✅ **${act.product_name}** added — €${act.price?.toFixed(2)}/mo`);
+        showToast(`🛒 ${act.product_name} added to cart!`, 'success');
+      } catch (err) {
+        const msg = err.response?.data?.error || 'Failed to add';
+        results.push(`❌ ${act.product_name}: ${msg}`);
+        showToast(`❌ Could not add ${act.product_name}`, 'error');
+      } finally {
+        setAddingIds(s => { const n = new Set(s); n.delete(id); return n; });
+      }
+    }
+    return results.join('\n');
+  }, [refreshCart, showToast]);
+
+  // Manual add from product card
+  const handleManualAdd = useCallback(async (product) => {
+    const id = product.variant_id;
+    setAddingIds(s => new Set(s).add(id));
+    try {
+      await addToCart({ product_id: product.product_id, variant_id: id, quantity: 1 });
+      await refreshCart();
+      showToast(`🛒 ${product.product_name} added!`, 'success');
+      addAiMessage(`✅ **${product.product_name}** has been added to your cart at **€${product.price?.toFixed(2)}/mo**.\n\nWould you like to continue browsing or proceed to **checkout**? 🛒`);
+      historyRef.current.push({ role: 'assistant', content: `Added ${product.product_name} to cart.` });
+    } catch (err) {
+      showToast(`❌ Failed to add product`, 'error');
+    } finally {
+      setAddingIds(s => { const n = new Set(s); n.delete(id); return n; });
+    }
+  }, [refreshCart, showToast, addAiMessage]);
+
+  // ── Checkout flow driven by agent UI cards ─────────────────────────────────
+  const handleCheckoutAction = useCallback(async (action, data) => {
+    const token = localStorage.getItem('token');
+    const headers = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+
+    if (action === 'check_availability') {
+      setLoading(true);
+      try {
+        const res = await checkAvailability(data);
+        setCheckoutState(s => ({ ...s, step: 'identity', addressData: data }));
+        addAiMessage(
+          `✅ **Great news!** Service is available at **${data.street}, ${data.city}**!\n\nNow I need to verify your identity to proceed. Please fill in the form below.`,
+          { checkoutStep: 'identity', checkoutData: { user_type: user?.user_type } }
+        );
+        historyRef.current.push({ role: 'assistant', content: `Address verified. Service available at ${data.city}.` });
+      } catch (err) {
+        addAiMessage(`❌ **Address check failed.** ${err.response?.data?.error || 'Please try a different address.'}`);
+      } finally { setLoading(false); }
+    }
+
+    else if (action === 'credit_check_only') {
+      setLoading(true);
+      try {
+        const payload = user?.user_type === 'dealer' ? { company_code: data.company_code } : { ssn: data.ssn };
+        await fetch(`${API_BASE}/credit-check`, { method: 'POST', headers, body: JSON.stringify(payload) });
+        addAiMessage(`✅ **Credit Check: OKAY** — Your credit profile looks good!\n\nYou can now proceed with identity verification.`);
+      } catch {
+        addAiMessage(`❌ **Credit Check: NOT OKAY** — Please verify your details and try again.`);
+      } finally { setLoading(false); }
+    }
+
+    else if (action === 'verify_identity') {
+      setLoading(true);
+      try {
+        const payload = user?.user_type === 'dealer' ? { company_code: data.company_code } : { ssn: data.ssn };
+        await creditCheck(payload);
+        // Fetch cart for review
+        const cartRes = await viewCart();
+        const cartData = cartRes.data;
+        const items = cartData.items || [];
+        const total = items.reduce((s, i) => s + (i.price_at_time || 0) * (i.quantity || 1), 0);
+        setCheckoutState(s => ({ ...s, step: 'review', verified: true }));
+        addAiMessage(
+          `🎉 **Identity Verified!** You're all set.\n\nHere's your order summary — please review and place your order!`,
+          { checkoutStep: 'review', checkoutData: { items, total } }
+        );
+        historyRef.current.push({ role: 'assistant', content: 'Identity verified. Showing order review.' });
+      } catch (err) {
+        addAiMessage(`❌ **Verification failed.** ${err.response?.data?.error || 'Please check your details.'}`);
+      } finally { setLoading(false); }
+    }
+
+    else if (action === 'place_order') {
+      setLoading(true);
+      try {
+        const res = await createOrder({ currency: 'EUR' });
+        const orderId = res.data.order_id;
+        // Auto sign
+        await signContract(orderId);
+        await refreshCart();
+        setCheckoutState(s => ({ ...s, step: 'success', orderId }));
+        addAiMessage(
+          `🎉 **Order successfully placed & contract signed!**\n\nYour order **#${orderId}** is confirmed. Thank you for choosing TelecomHub!\n\n💡 You can view your contract and order history in the **Orders** section.`,
+          { checkoutStep: 'success', checkoutData: { order_id: orderId } }
+        );
+        historyRef.current.push({ role: 'assistant', content: `Order #${orderId} placed and contract signed.` });
+      } catch (err) {
+        addAiMessage(`❌ **Order failed.** ${err.response?.data?.error || 'Please try again or go to the checkout page.'}`);
+      } finally { setLoading(false); }
+    }
+  }, [user, addAiMessage, refreshCart]);
+
+  const send = useCallback(async (textOverride) => {
+    const text = (textOverride || input).trim();
+    if (!text || loading) return;
+    setInput('');
+    setMessages(m => [...m, { role: 'user', text }]);
+    setLoading(true);
+
+    // Immediately show address card if user clicks checkout and no step active
+    const checkoutKeywordsImmediate = /\b(checkout|check out|💳 checkout|💳 kassa|kassalle|kasse)\b/i;
+    let immediateCheckoutStep = null;
+    if (checkoutState.step === null && checkoutKeywordsImmediate.test(text)) {
+      immediateCheckoutStep = 'address';
+      setCheckoutState(s => ({ ...s, step: 'address' }));
+    }
+
+    historyRef.current = [...historyRef.current, { role: 'user', content: text }];
+
+    const token = localStorage.getItem('token');
+    let cartFeedback = null;
+
+    try {
+      const resp = await fetch(`${API_BASE}/ai/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          message:  text,
+          history:  historyRef.current.slice(0, -1),
+          language: lang,
+          cart_action_result: cartFeedback,
+          checkout_state: checkoutState,
+        }),
+      });
+
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || 'Server error');
+
+      const reply = data.reply || '';
+
+      // Execute cart actions
+      if (data.cart_actions?.length) {
+        cartFeedback = await executeCartActions(data.cart_actions);
+      }
+
+      // Build the message with optional extras
+      const msgExtra = {};
+
+      // If AI returned product suggestions
+      if (data.product_suggestions?.length) {
+        msgExtra.productSuggestions = data.product_suggestions;
+      }
+
+      // If AI wants to trigger checkout step (from backend)
+      if (data.checkout_step) {
+        msgExtra.checkoutStep = data.checkout_step;
+        msgExtra.checkoutData = data.checkout_data || {};
+        setCheckoutState(s => ({ ...s, step: data.checkout_step }));
+      }
+
+      // AUTO-DETECT checkout intent: if user said checkout-related words and
+      // no checkout step is active yet, show the address card inline
+      const checkoutKeywords = /\b(checkout|check out|proceed|order now|buy now|place order|confirm order|purchase|complete order|go to checkout|start checkout)\b/i;
+      if (!data.checkout_step && !immediateCheckoutStep && checkoutState.step === null && checkoutKeywords.test(text)) {
+        msgExtra.checkoutStep = 'address';
+        msgExtra.checkoutData = { user_type: user?.user_type };
+        setCheckoutState(s => ({ ...s, step: 'address' }));
+      } else if (immediateCheckoutStep && !data.checkout_step) {
+        msgExtra.checkoutStep = immediateCheckoutStep;
+        msgExtra.checkoutData = { user_type: user?.user_type };
+      }
+
+      // Also detect from AI reply: if AI says address form is appearing / fill in address
+      const aiCheckoutHint = /\b(address form|fill in your address|address.*appearing|service address|enter.*address|your address)\b/i;
+      if (!msgExtra.checkoutStep && checkoutState.step === null && aiCheckoutHint.test(reply)) {
+        msgExtra.checkoutStep = 'address';
+        msgExtra.checkoutData = { user_type: user?.user_type };
+        setCheckoutState(s => ({ ...s, step: 'address' }));
+      }
+
+      if (data.cart_actions?.length) {
+        msgExtra.cartActions = data.cart_actions;
+      }
+
+      setMessages(m => [...m, { role: 'ai', text: reply, ...msgExtra }]);
+      historyRef.current = [...historyRef.current, { role: 'assistant', content: reply }];
+
+    } catch (err) {
+      setMessages(m => [...m, {
+        role: 'ai',
+        text: `⚠️ **Connection issue:** ${err.message}\n\nPlease check that the AI service is running.`,
+        isError: true,
+      }]);
+    } finally {
+      setLoading(false);
+    }
+  }, [input, loading, lang, executeCartActions, checkoutState]);
+
+  const onKey = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
+
+  const handleLangChange = (code) => {
+    setLang(code);
+    setMessages([{ role: 'ai', text: GREETINGS[code] || GREETINGS.en }]);
+    historyRef.current = [];
+  };
+
+  const clearChat = () => {
+    setMessages([{ role: 'ai', text: GREETINGS[lang] || GREETINGS.en }]);
+    historyRef.current = [];
+    setCheckoutState({ step: null, addressData: null, verified: false, orderId: null });
+  };
+
+  // ── Render a single message ─────────────────────────────────────────────────
+  const renderMessage = (msg, idx) => {
+    const isUser = msg.role === 'user';
+    return (
+      <div key={idx} style={{ ...S.msgRow, justifyContent: isUser ? 'flex-end' : 'flex-start' }}>
+        {!isUser && (
+          <div style={S.avatarWrap}>
+            <div style={S.avatar}><AIAvatar size={32} animate={false} /></div>
+          </div>
+        )}
+        <div style={{ maxWidth: '84%', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{
+            ...S.bubble,
+            ...(isUser ? S.userBubble : S.aiBubble),
+            ...(msg.isError ? S.errorBubble : {}),
+          }}>
+            {isUser
+              ? <div style={S.userText}>{msg.text}</div>
+              : <RichText text={msg.text} />
+            }
+          </div>
+
+          {/* Product suggestion cards */}
+          {msg.productSuggestions?.map((p, i) => (
+            <ProductCard
+              key={i} product={p}
+              onAdd={handleManualAdd}
+              isAdding={addingIds.has(p.variant_id)}
+            />
+          ))}
+
+          {/* Cart action chips */}
+          {msg.cartActions?.length > 0 && (
+            <div style={S.cartChips}>
+              {msg.cartActions.map((a, i) => {
+                const isAdding = addingIds.has(a.variant_id);
+                return (
+                  <span key={i} style={{ ...S.chip, ...(isAdding ? S.chipAdding : {}) }}>
+                    {isAdding ? '⏳' : '🛒'} {a.product_name} — €{a.price?.toFixed(2)}/mo
+                    {isAdding && <span style={{ fontStyle: 'italic', fontWeight: 400 }}> adding…</span>}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Inline checkout step cards */}
+          {msg.checkoutStep && (
+            <CheckoutStepCard
+              step={msg.checkoutStep}
+              data={msg.checkoutData}
+              onAction={handleCheckoutAction}
+              loading={loading}
+            />
+          )}
+        </div>
+        {isUser && (
+          <div style={S.userAvatarWrap}>
+            <div style={S.userAvatar}>{user?.username?.[0]?.toUpperCase() || '?'}</div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const toastColors = { success: '#059669', error: '#dc2626', info: '#1e293b' };
+  const unread = !open && messages.filter(m => m.role === 'ai').length > 1;
+
+  return (
+    <div style={S.container}>
+      {/* Toast notification */}
+      {toast && (
+        <div style={{ ...S.toast, background: toastColors[toastType] || S.toast.background }}>
+          {toast}
+        </div>
+      )}
+
+      {open && (
+        <div style={S.panel}>
+          {/* ── Header ── */}
+          <div style={S.header}>
+            <div style={S.headerLeft}>
+              <div style={S.headerAvatarBox}><AIAvatar size={36} animate={true} /></div>
+              <div>
+                <div style={S.headerTitle}>TelecomHub AI</div>
+                <div style={S.headerSub}>
+                  <span style={S.statusDot} /> Online
+                  {provider && <span style={{ marginLeft: 6, opacity: 0.7 }}>· {provider}</span>}
+                </div>
+              </div>
+            </div>
+            <div style={S.headerRight}>
+              <div style={S.langPicker}>
+                {supportedLangs.map(l => (
+                  <button key={l.code} onClick={() => handleLangChange(l.code)}
+                    title={l.name}
+                    style={{ ...S.langBtn, ...(lang === l.code ? S.langBtnActive : {}) }}>
+                    {l.flag} {l.label}
+                  </button>
+                ))}
+              </div>
+              <button onClick={clearChat} title="Clear chat" style={S.iconBtn}>↺</button>
+              <button onClick={() => setOpen(false)} style={S.iconBtn}>✕</button>
+            </div>
+          </div>
+
+          {/* ── Journey progress bar ── */}
+          {checkoutState.step && (
+            <div style={S.journeyBar}>
+              {['Cart', 'Address', 'Identity', 'Review', 'Done'].map((s, i) => {
+                const stepIdx = { null: 0, address: 1, identity: 2, review: 3, success: 4 };
+                const current = stepIdx[checkoutState.step] ?? 0;
+                return (
+                  <React.Fragment key={s}>
+                    <div style={{ ...S.journeyStep, ...(i <= current ? S.journeyStepActive : {}) }}>
+                      <div style={{ ...S.journeyDot, ...(i <= current ? S.journeyDotActive : {}) }}>
+                        {i < current ? '✓' : i + 1}
+                      </div>
+                      <span style={{ fontSize: 9, marginTop: 2 }}>{s}</span>
+                    </div>
+                    {i < 4 && <div style={{ ...S.journeyLine, ...(i < current ? S.journeyLineActive : {}) }} />}
+                  </React.Fragment>
+                );
+              })}
+            </div>
+          )}
+
+          {/* ── Messages ── */}
+          <div style={S.messages}>
+            {messages.map(renderMessage)}
+            {loading && (
+              <div style={{ ...S.msgRow, justifyContent: 'flex-start' }}>
+                <div style={S.avatarWrap}><div style={S.avatar}><AIAvatar size={32} animate={false} /></div></div>
+                <div style={{ ...S.bubble, ...S.aiBubble }}>
+                  <div style={S.typing}>
+                    {[0, 0.15, 0.30].map((d, i) => (
+                      <span key={i} style={{ ...S.dot, animationDelay: `${d}s` }} />
+                    ))}
+                    <span style={{ marginLeft: 8, color: '#94a3b8', fontSize: 12 }}>
+                      {THINKING[lang] || THINKING.en}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+            <div ref={bottomRef} />
+          </div>
+
+          {/* ── Quick suggestion chips ── */}
+          <div style={S.suggestions}>
+            {(QUICK_SUGGESTIONS[lang] || QUICK_SUGGESTIONS.en).map((s, i) => (
+              <button key={i} style={S.suggestion} onClick={() => send(s)}>{s}</button>
+            ))}
+          </div>
+
+          {/* ── Input ── */}
+          <div style={S.inputArea}>
+            <textarea
+              ref={inputRef}
+              style={S.input}
+              rows={2}
+              value={input}
+              onChange={e => setInput(e.target.value)}
+              onKeyDown={onKey}
+              placeholder={PLACEHOLDERS[lang] || PLACEHOLDERS.en}
+              disabled={loading}
+            />
+            <button
+              onClick={() => send()}
+              disabled={loading || !input.trim()}
+              style={{ ...S.sendBtn, opacity: (!input.trim() || loading) ? 0.4 : 1 }}
+            >
+              ➤
+            </button>
+          </div>
+          <div style={S.footer}>Enter to send · Shift+Enter for new line</div>
+        </div>
+      )}
+
+      {/* ── FAB ── */}
+      <button onClick={() => setOpen(o => !o)} style={S.fab} title="AI Assistant">
+        {open
+          ? <span style={{ fontSize: 20, color: '#fff', fontWeight: 700, lineHeight: 1 }}>✕</span>
+          : <AIAvatar size={34} animate={true} />
+        }
+        {unread && !open && <span style={S.badge}>!</span>}
+      </button>
+
+      <style>{`
+        @keyframes dotBounce {
+          0%,80%,100% { transform:translateY(0); opacity:0.35; }
+          40%          { transform:translateY(-6px); opacity:1; }
+        }
+        @keyframes fabPulse {
+          0%   { box-shadow:0 0 0 0 rgba(99,102,241,0.55); }
+          70%  { box-shadow:0 0 0 14px rgba(99,102,241,0); }
+          100% { box-shadow:0 0 0 0 rgba(99,102,241,0); }
+        }
+        @keyframes slideUp {
+          from { transform:translateY(20px); opacity:0; }
+          to   { transform:translateY(0);    opacity:1; }
+        }
+      `}</style>
+    </div>
+  );
+}
+
+// ── Styles ────────────────────────────────────────────────────────────────────
+const S = {
+  container: {
+    position: 'fixed', bottom: 24, right: 24, zIndex: 9999,
+    display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 12,
+  },
+  toast: {
+    position: 'fixed', bottom: 100, right: 24, zIndex: 10000,
+    color: '#fff', padding: '10px 18px', borderRadius: 10,
+    fontSize: 13, fontWeight: 600, boxShadow: '0 4px 16px rgba(0,0,0,0.25)',
+    animation: 'slideUp 0.2s ease',
+  },
+  panel: {
+    width: 440, height: 680, background: '#fff', borderRadius: 22,
+    boxShadow: '0 28px 70px rgba(0,0,0,0.18)',
+    display: 'flex', flexDirection: 'column',
+    border: '1px solid #e2e8f0', overflow: 'hidden',
+    animation: 'slideUp 0.25s ease',
+  },
+  header: {
+    background: 'linear-gradient(135deg,#4338ca,#7c3aed)',
+    padding: '13px 16px',
+    display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+  },
+  headerLeft: { display: 'flex', alignItems: 'center', gap: 10 },
+  headerAvatarBox: {
+    width: 40, height: 40, borderRadius: 12,
+    background: 'rgba(255,255,255,0.12)',
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+    padding: 2,
+    boxShadow: '0 0 0 1.5px rgba(255,255,255,0.2)',
+  },
+  headerTitle: { color: '#fff', fontWeight: 800, fontSize: 15 },
+  headerSub: { color: 'rgba(255,255,255,0.7)', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4, marginTop: 1 },
+  statusDot: {
+    display: 'inline-block', width: 7, height: 7, borderRadius: '50%',
+    background: '#4ade80',
+  },
+  headerRight: { display: 'flex', alignItems: 'center', gap: 5 },
+  langPicker: { display: 'flex', gap: 3 },
+  langBtn: {
+    background: 'rgba(255,255,255,0.15)', border: 'none', borderRadius: 6,
+    color: '#fff', fontSize: 10.5, fontWeight: 600, padding: '3px 7px', cursor: 'pointer',
+  },
+  langBtnActive: { background: 'rgba(255,255,255,0.38)', boxShadow: '0 0 0 1.5px rgba(255,255,255,0.5)' },
+  iconBtn: {
+    background: 'rgba(255,255,255,0.15)', border: 'none', borderRadius: 7,
+    color: '#fff', fontSize: 15, cursor: 'pointer', padding: '5px 9px', fontWeight: 700,
+  },
+  journeyBar: {
+    display: 'flex', alignItems: 'center', padding: '8px 16px',
+    background: '#f8fafc', borderBottom: '1px solid #e2e8f0',
+  },
+  journeyStep: { display: 'flex', flexDirection: 'column', alignItems: 'center', color: '#94a3b8', fontSize: 9 },
+  journeyStepActive: { color: '#4f46e5' },
+  journeyDot: {
+    width: 20, height: 20, borderRadius: '50%', background: '#e2e8f0',
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+    fontSize: 10, fontWeight: 800, color: '#94a3b8',
+  },
+  journeyDotActive: { background: '#4f46e5', color: '#fff' },
+  journeyLine: { flex: 1, height: 2, background: '#e2e8f0', margin: '0 4px', marginBottom: 12 },
+  journeyLineActive: { background: '#4f46e5' },
+  messages: {
+    flex: 1, overflowY: 'auto', padding: '14px 12px',
+    display: 'flex', flexDirection: 'column', gap: 10,
+    background: '#f8fafc',
+  },
+  msgRow: { display: 'flex', alignItems: 'flex-end', gap: 7 },
+  avatarWrap: { flexShrink: 0, marginBottom: 2 },
+  avatar: {
+    width: 32, height: 32, borderRadius: 10,
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  userAvatarWrap: { flexShrink: 0, marginBottom: 2 },
+  userAvatar: {
+    width: 32, height: 32, borderRadius: 10,
+    background: 'linear-gradient(135deg,#0ea5e9,#6366f1)',
+    color: '#fff', fontSize: 13, fontWeight: 800,
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+  },
+  bubble: { borderRadius: 16, padding: '10px 14px' },
+  aiBubble: {
+    background: '#fff', border: '1px solid #e8ecf0',
+    borderBottomLeftRadius: 5,
+    boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+  },
+  userBubble: {
+    background: 'linear-gradient(135deg,#4338ca,#6366f1)',
+    borderBottomRightRadius: 5,
+  },
+  userText: { color: '#fff', fontSize: 13.5, lineHeight: 1.55 },
+  errorBubble: { background: '#fef2f2', border: '1px solid #fca5a5' },
+  cartChips: { display: 'flex', flexWrap: 'wrap', gap: 5 },
+  chip: {
+    background: '#ecfdf5', color: '#065f46', border: '1px solid #6ee7b7',
+    borderRadius: 20, padding: '4px 11px', fontSize: 11.5, fontWeight: 600,
+  },
+  chipAdding: { background: '#eff6ff', color: '#1d4ed8', border: '1px solid #93c5fd' },
+  typing: { display: 'flex', alignItems: 'center', gap: 4, padding: '3px 2px' },
+  dot: {
+    width: 7, height: 7, borderRadius: '50%', background: '#6366f1',
+    display: 'inline-block', animation: 'dotBounce 1.2s ease-in-out infinite',
+  },
+  suggestions: {
+    display: 'flex', flexWrap: 'wrap', gap: 5, padding: '7px 12px',
+    borderTop: '1px solid #f0f4f8', background: '#fff',
+  },
+  suggestion: {
+    background: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: 20,
+    padding: '5px 11px', fontSize: 11, fontWeight: 600, color: '#4338ca',
+    cursor: 'pointer', whiteSpace: 'nowrap',
+  },
+  inputArea: {
+    display: 'flex', gap: 8, padding: '10px 12px', borderTop: '1px solid #e2e8f0',
+    background: '#fff', alignItems: 'flex-end',
+  },
+  input: {
+    flex: 1, padding: '9px 13px', border: '2px solid #e2e8f0', borderRadius: 12,
+    fontSize: 13, outline: 'none', resize: 'none', lineHeight: 1.5,
+    fontFamily: 'inherit', background: '#f8fafc',
+  },
+  sendBtn: {
+    background: 'linear-gradient(135deg,#4338ca,#7c3aed)', color: '#fff',
+    border: 'none', borderRadius: 12, width: 44, height: 44,
+    fontSize: 18, cursor: 'pointer', flexShrink: 0,
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+  },
+  footer: { textAlign: 'center', fontSize: 10, color: '#cbd5e1', padding: '3px 0 7px', background: '#fff' },
+  fab: {
+    position: 'relative', width: 60, height: 60, borderRadius: '50%',
+    background: 'linear-gradient(135deg,#312e81,#4338ca,#7c3aed)', color: '#fff',
+    border: 'none', cursor: 'pointer',
+    boxShadow: '0 6px 24px rgba(99,102,241,0.5)',
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+    animation: 'fabPulse 2.8s ease-out infinite',
+    overflow: 'hidden',
+  },
+  badge: {
+    position: 'absolute', top: 3, right: 3, width: 18, height: 18,
+    borderRadius: '50%', background: '#ef4444', color: '#fff',
+    fontSize: 10, fontWeight: 800,
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+  },
+};

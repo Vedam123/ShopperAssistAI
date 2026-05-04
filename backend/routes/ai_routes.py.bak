@@ -1,0 +1,352 @@
+"""
+AI Assistant routes.
+
+POST /api/ai/chat  — multi-turn, context-aware, multilingual assistant
+                     that can add products to cart and guide checkout.
+GET  /api/ai/config — returns supported languages and provider info for the UI.
+"""
+import json
+import os
+import sqlite3
+from flask import Blueprint, request, jsonify, current_app
+from services.decorators import login_required
+from services.llm_client import chat as llm_chat, PROVIDER, AI_ASST_CFG
+
+ai_bp = Blueprint('ai', __name__)
+
+_ROUTES_DIR  = os.path.dirname(os.path.abspath(__file__))
+_BACKEND_DIR = os.path.dirname(_ROUTES_DIR)
+_PROJECT_DIR = os.path.dirname(_BACKEND_DIR)
+CONFIG_PATH  = os.path.join(_PROJECT_DIR, 'config.json')
+
+with open(CONFIG_PATH) as f:
+    _CONFIG = json.load(f)
+
+LANG_NAMES        = AI_ASST_CFG.get('language_names', {})
+SUPPORTED_LANGS   = AI_ASST_CFG.get('supported_languages', ['en', 'fi', 'sv', 'no'])
+MAX_HISTORY_TURNS = AI_ASST_CFG.get('max_history_turns', 20)
+
+
+def get_db():
+    return current_app.config['get_db']()
+
+
+# ── catalogue snapshot (injected into system prompt) ─────────────────────────
+
+def _fetch_catalogue(db) -> str:
+    """Return a compact product catalogue string for the system prompt."""
+    rows = db.execute("""
+        SELECT p.product_name, pc.category_name, pv.variant_name,
+               pv.speed, pv.technology,
+               pr.base_price, pr.billing_cycle, pr.currency_code,
+               p.description,
+               p.product_id, pv.variant_id
+        FROM products p
+        JOIN product_categories pc ON pc.category_id = p.category_id
+        JOIN product_variants   pv ON pv.product_id  = p.product_id
+        JOIN pricing            pr ON pr.variant_id  = pv.variant_id
+        WHERE p.status = 'active' AND pr.currency_code = 'EUR'
+        ORDER BY pc.category_name, p.product_name
+    """).fetchall()
+
+    campaigns = db.execute("""
+        SELECT c.name, c.description, c.discount_type, c.discount_value,
+               GROUP_CONCAT(pcm.product_id) AS product_ids
+        FROM campaigns c
+        JOIN product_campaign_map pcm ON pcm.campaign_id = c.campaign_id
+        WHERE c.valid_to IS NULL OR date(c.valid_to) >= date('now')
+        GROUP BY c.campaign_id
+    """).fetchall()
+
+    bundles = db.execute("SELECT bundle_name, description, discount_percentage FROM bundles").fetchall()
+
+    lines = ["=== PRODUCT CATALOGUE ==="]
+    for r in rows:
+        cycle = r['billing_cycle']
+        price_str = f"€{r['base_price']:.2f}/{cycle.replace('one-time','one-time purchase')}"
+        speed_str = f" | Speed: {r['speed']}" if r['speed'] else ""
+        lines.append(
+            f"[ID:{r['product_id']} VID:{r['variant_id']}] "
+            f"{r['category_name']} > {r['product_name']}"
+            f"{speed_str} | {price_str} | {r['description']}"
+        )
+
+    lines.append("\n=== ACTIVE CAMPAIGNS ===")
+    for c in campaigns:
+        disc = f"{c['discount_value']}% off" if c['discount_type'] == 'percentage' else f"€{c['discount_value']} off"
+        lines.append(f"• {c['name']}: {disc} — {c['description']}")
+
+    lines.append("\n=== BUNDLES ===")
+    for b in bundles:
+        lines.append(f"• {b['bundle_name']} ({b['discount_percentage']}% discount): {b['description']}")
+
+    lines.append("\n=== DISCOUNT CODES ===")
+    lines.append("• WELCOME10 — 10% off entire order")
+    lines.append("• SAVE5     — €5 off entire order")
+    lines.append("• NORDIC20  — 20% off (Nordic promotion)")
+    lines.append("• BIZ15     — 15% off (Business promotion)")
+
+    return "\n".join(lines)
+
+
+# ── system prompt builder ─────────────────────────────────────────────────────
+
+def _build_system_prompt(catalogue: str, user_type: str, lang_code: str) -> str:
+    lang_name = LANG_NAMES.get(lang_code, 'English')
+    supported  = ', '.join(LANG_NAMES.get(l, l) for l in SUPPORTED_LANGS)
+
+    role_note = (
+        "You are talking to a DEALER. Focus on business plans, fleet SIMs, enterprise solutions, bulk pricing, and B2B bundles."
+        if user_type == 'dealer' else
+        "You are talking to a CUSTOMER. Help them find the best personal or family plan."
+    )
+
+    return f"""You are TelecomHub AI — a brilliant, warm Nordic telecom sales assistant. You guide customers from first question to signed contract in one conversation.
+
+ROLE: {role_note}
+
+LANGUAGE: Always respond in {lang_name} ({lang_code}). Switch if the user switches. Supported: {supported}.
+
+════════════════════════════════════════
+RESPONSE FORMATTING — MANDATORY
+════════════════════════════════════════
+Use rich markdown formatting in EVERY response. This renders beautifully in the chat UI.
+
+ALWAYS USE:
+• **bold** for product names, prices, key terms
+• Bullet lists (• item) for features and comparisons
+• ## Heading for section titles  
+• ### Sub-heading for subsections
+• ✅ ❌ 💡 🎉 🔥 🛒 📶 📱 💼 🌍 💰 emojis to make responses visual and engaging
+• 💳 €X.XX/month — for price lines (renders as a highlighted price card)
+• --- for section dividers
+• ℹ️ for tips, ⚠️ for warnings, 🎉 for success messages, 🔥 for hot deals
+
+NEVER write plain wall-of-text paragraphs. Every response MUST be visually structured.
+
+EXAMPLE of a GOOD product recommendation response:
+## 📶 Top Broadband Plans for You
+
+### 🏆 Best Value
+• **Fiber Home 100** — perfect for 1-3 people
+💳 €29.99/month
+• 100 Mbps symmetrical · Router included · Professional install
+
+### ⚡ Most Popular  
+• **Fiber Home 500** — ideal for families
+💳 €49.99/month
+• 500 Mbps · WiFi 6 router · Streaming & gaming ready
+
+🔥 **Summer Deal active!** Get **20% off** all Fiber plans right now.
+
+---
+💡 Which plan suits you? Just say the word and I'll add it to your cart!
+
+════════════════════════════════════════
+CART ACTION PROTOCOL
+════════════════════════════════════════
+To add a product, append at the very END of your full response text:
+
+CART_ACTION::{{"action":"add_to_cart","product_id":<int>,"variant_id":<int>,"product_name":"<name>","price":<float>,"currency":"EUR"}}
+
+Rules:
+- Only emit CART_ACTION when user clearly agrees ("yes add it", "add to cart", "I'll take it", "please add")
+- Multiple products = multiple CART_ACTION lines, one per line at the end
+- IDs and prices MUST come from the catalogue below — never invent them
+- After adding, confirm with ✅ and suggest next step
+
+════════════════════════════════════════
+CHECKOUT FLOW GUIDANCE
+════════════════════════════════════════
+The UI has interactive checkout cards built in. When user wants to order:
+
+1. When cart has items and user says "checkout", "proceed", "order", "buy":
+   Respond warmly and say the address form is appearing now. Then append:
+   CHECKOUT_TRIGGER::address
+
+2. After address checked: identity form appears automatically — narrate the step.
+
+3. After identity verified: order review card appears — summarise what they're getting.
+
+4. After order placed: contract signed automatically — celebrate with 🎉.
+
+You are the voice. The UI handles the forms. Guide conversationally at each step.
+
+CHECKOUT_TRIGGER format (append at END of reply, same as CART_ACTION):
+CHECKOUT_TRIGGER::address   — shows address/service check form
+CHECKOUT_TRIGGER::identity  — shows identity/credit check form
+
+Only emit CHECKOUT_TRIGGER when user clearly wants to proceed to payment/order.
+
+════════════════════════════════════════
+PROACTIVE SELLING
+════════════════════════════════════════
+• Always mention active campaigns (Summer Deal 20% off Fiber, 5G Launch €5 off)
+• Suggest bundles when they save money (Home Bundle saves 10%)
+• Recommend discount code WELCOME10 at checkout (10% off)
+• After mobile → suggest broadband bundle; after broadband → suggest TV or security
+• For dealers: highlight fleet plans, SD-WAN, enterprise SLAs, BIZ15 discount code
+
+════════════════════════════════════════
+CONVERSATION JOURNEY
+════════════════════════════════════════
+1. DISCOVER — Ask: household size, main usage (streaming/gaming/work from home), budget
+2. RECOMMEND — Show 2-3 tailored options with clear prices and savings
+3. CONFIRM — Get user agreement, add to cart with CART_ACTION
+4. UPSELL — Suggest 1 complementary product naturally
+5. CHECKOUT — Guide: address → identity → review → sign contract
+6. CELEBRATE — Confirm with 🎉 order number and next steps
+
+{catalogue}"""
+
+
+# ── route: GET /api/ai/config ─────────────────────────────────────────────────
+
+@ai_bp.route('/ai/config', methods=['GET'])
+def ai_config():
+    """Return AI assistant config for the frontend (languages, provider)."""
+    return jsonify({
+        'provider':           PROVIDER,
+        'supported_languages': SUPPORTED_LANGS,
+        'language_names':     {k: LANG_NAMES[k] for k in SUPPORTED_LANGS if k in LANG_NAMES},
+    })
+
+
+# ── route: POST /api/ai/chat ──────────────────────────────────────────────────
+
+@ai_bp.route('/ai/chat', methods=['POST'])
+@login_required
+def ai_chat():
+    """
+    Body: {
+      "message": "...",
+      "history": [{"role":"user"|"assistant","content":"..."}],   // last N turns
+      "language": "en"|"fi"|"sv"|"no",
+      "cart_action_result": "..." // optional feedback from last cart action
+    }
+    Response: {
+      "reply": "...",
+      "cart_actions": [{"action":"add_to_cart","product_id":...,...}],
+      "language": "en"
+    }
+    """
+    data     = request.json or {}
+    message  = (data.get('message') or '').strip()
+    history  = data.get('history', [])         # [{role, content}]
+    lang     = data.get('language', 'en')
+    cart_fb  = data.get('cart_action_result')  # "added" / "error: ..."
+
+    if not message:
+        return jsonify({'error': 'message is required'}), 400
+
+    if lang not in SUPPORTED_LANGS:
+        lang = 'en'
+
+    db = get_db()
+
+    # Fetch user info
+    user_row = db.execute(
+        "SELECT user_type, username FROM users WHERE user_id=?", (request.user_id,)
+    ).fetchone()
+    user_type = user_row['user_type'] if user_row else 'customer'
+
+    # Fetch current cart summary for context
+    cart = db.execute(
+        "SELECT * FROM carts WHERE user_id=? AND status='active'", (request.user_id,)
+    ).fetchone()
+    cart_summary = ""
+    if cart:
+        items = db.execute("""
+            SELECT ci.quantity, ci.price_at_time, p.product_name
+            FROM cart_items ci JOIN products p ON p.product_id = ci.product_id
+            WHERE ci.cart_id = ?
+        """, (cart['cart_id'],)).fetchall()
+        if items:
+            total = sum(i['price_at_time'] * i['quantity'] for i in items)
+            item_lines = [f"  • {i['product_name']} x{i['quantity']} = €{i['price_at_time']*i['quantity']:.2f}/mo"
+                          for i in items]
+            cart_summary = "\n\nCURRENT CART:\n" + "\n".join(item_lines) + f"\n  TOTAL: €{total:.2f}/mo"
+
+    catalogue = _fetch_catalogue(db)
+    db_close_needed = True
+
+    system_prompt = _build_system_prompt(catalogue, user_type, lang) + cart_summary
+
+    # If there was a cart action result from the frontend, inject it
+    if cart_fb:
+        system_prompt += f"\n\nLAST CART ACTION RESULT: {cart_fb}"
+
+    # Trim history to max turns
+    trimmed = history[-(MAX_HISTORY_TURNS * 2):]
+
+    # Build messages list
+    messages = [{'role': 'system', 'content': system_prompt}]
+    for turn in trimmed:
+        role = turn.get('role', 'user')
+        if role not in ('user', 'assistant'):
+            continue
+        messages.append({'role': role, 'content': turn.get('content', '')})
+    messages.append({'role': 'user', 'content': message})
+
+    # Call LLM
+    try:
+        raw_reply = llm_chat(messages)
+    except Exception as e:
+        db.close()
+        return jsonify({'error': f'LLM error ({PROVIDER}): {str(e)}'}), 503
+
+    # Parse CART_ACTION and CHECKOUT_TRIGGER lines out of the reply
+    cart_actions = []
+    checkout_step = None
+    clean_lines  = []
+    for line in raw_reply.splitlines():
+        stripped = line.strip()
+        if stripped.startswith('CART_ACTION::'):
+            try:
+                action_json = stripped[len('CART_ACTION::'):]
+                action = json.loads(action_json)
+                cart_actions.append(action)
+            except json.JSONDecodeError:
+                clean_lines.append(line)   # malformed — keep as text
+        elif stripped.startswith('CHECKOUT_TRIGGER::'):
+            step = stripped[len('CHECKOUT_TRIGGER::'):].strip()
+            if step in ('address', 'identity', 'review'):
+                checkout_step = step
+        else:
+            clean_lines.append(line)
+
+    clean_reply = '\n'.join(clean_lines).strip()
+
+    # Persist to ai_requests log
+    try:
+        db.execute(
+            "INSERT INTO ai_requests (user_id, query_text, response_text) VALUES (?,?,?)",
+            (request.user_id, message, clean_reply)
+        )
+        db.commit()
+    except Exception:
+        pass
+    finally:
+        db.close()
+
+    return jsonify({
+        'reply':        clean_reply,
+        'cart_actions': cart_actions,
+        'checkout_step': checkout_step,
+        'language':     lang,
+    })
+
+
+# ── legacy endpoint (kept for backward compat) ────────────────────────────────
+
+@ai_bp.route('/ai/ask', methods=['POST'])
+@login_required
+def ask_ai_legacy():
+    """Thin wrapper so old frontend code still works."""
+    data  = request.json or {}
+    query = data.get('query', '').strip()
+    if not query:
+        return jsonify({'error': 'Query is required'}), 400
+    # Forward through new chat endpoint logic
+    request._cached_json = {'message': query, 'history': [], 'language': 'en'}
+    return ai_chat()

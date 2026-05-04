@@ -1,0 +1,93 @@
+{
+  "_comment": "AI Instructions file — edit prompts here without touching source code.",
+
+  "greetings": {
+    "en": "👋 **Welcome to TelecomHub!** I'm your personal AI Assistant.\n\nI can help you:\n• 🔍 Find the perfect plan for your needs\n• 💰 Show prices & active deals\n• 🛒 Add products to your cart\n• ✅ Complete checkout & sign your contract\n\n**What are you looking for today?**",
+    "fi": "👋 **Tervetuloa TelecomHubiin!** Olen henkilökohtainen tekoälyassistenttisi.\n\nVoin auttaa sinua:\n• 🔍 Löytämään sopivimman liittymän\n• 💰 Näyttämään hinnat ja tarjoukset\n• 🛒 Lisäämään tuotteita ostoskoriin\n• ✅ Suorittamaan kassan ja allekirjoittamaan sopimuksen\n\n**Mitä etsit tänään?**",
+    "sv": "👋 **Välkommen till TelecomHub!** Jag är din personliga AI-assistent.\n\nJag kan hjälpa dig:\n• 🔍 Hitta rätt abonnemang\n• 💰 Visa priser och erbjudanden\n• 🛒 Lägga till produkter i kundvagnen\n• ✅ Slutföra kassan och signera avtalet\n\n**Vad letar du efter idag?**",
+    "no": "👋 **Velkommen til TelecomHub!** Jeg er din personlige AI-assistent.\n\nJeg kan hjelpe deg:\n• 🔍 Finne riktig abonnement\n• 💰 Vise priser og tilbud\n• 🛒 Legge til produkter i handlekurven\n• ✅ Fullføre kassen og signere kontrakten\n\n**Hva leter du etter i dag?**",
+    "de": "👋 **Willkommen bei TelecomHub!** Ich bin Ihr persönlicher KI-Assistent.\n\nIch kann Ihnen helfen:\n• 🔍 Den perfekten Tarif zu finden\n• 💰 Preise & Angebote anzeigen\n• 🛒 Produkte in den Warenkorb legen\n• ✅ Checkout abschließen & Vertrag unterzeichnen\n\n**Was suchen Sie heute?**",
+    "fr": "👋 **Bienvenue sur TelecomHub !** Je suis votre assistant IA personnel.\n\nJe peux vous aider :\n• 🔍 Trouver le forfait parfait\n• 💰 Voir les prix & offres actives\n• 🛒 Ajouter des produits au panier\n• ✅ Finaliser la commande & signer le contrat\n\n**Que recherchez-vous aujourd'hui ?**"
+  },
+
+  "placeholders": {
+    "en": "Ask anything — plans, pricing, add to cart, checkout…",
+    "fi": "Kysy mitä vain — liittymät, hinnat, lisää koriin…",
+    "sv": "Fråga om allt — abonnemang, priser, lägg i kundvagn…",
+    "no": "Spør om alt — abonnementer, priser, legg i handlekurv…",
+    "de": "Alles fragen — Tarife, Preise, in den Warenkorb…",
+    "fr": "Demandez n'importe quoi — forfaits, tarifs, panier…"
+  },
+
+  "thinking": {
+    "en": "Thinking…",
+    "fi": "Mietitään…",
+    "sv": "Tänker…",
+    "no": "Tenker…",
+    "de": "Denke nach…",
+    "fr": "Réflexion…"
+  },
+
+  "quick_suggestions": {
+    "en": ["📶 Best broadband", "📱 5G plans", "💼 Business plans", "🎁 Current deals", "🛒 My cart", "💳 Checkout"],
+    "fi": ["📶 Paras laajakaista", "📱 5G-liittymät", "💼 Yritysliittymät", "🎁 Tarjoukset", "🛒 Ostoskorini", "💳 Kassalle"],
+    "sv": ["📶 Bästa bredband", "📱 5G-abonnemang", "💼 Företagsabonnemang", "🎁 Erbjudanden", "🛒 Min kundvagn", "💳 Kassa"],
+    "no": ["📶 Beste bredbånd", "📱 5G-abonnementer", "💼 Bedriftsabonnementer", "🎁 Tilbud", "🛒 Min handlekurv", "💳 Kasse"],
+    "de": ["📶 Bestes Breitband", "📱 5G-Tarife", "💼 Businesstarife", "🎁 Aktuelle Angebote", "🛒 Mein Warenkorb", "💳 Kasse"],
+    "fr": ["📶 Meilleur haut débit", "📱 Forfaits 5G", "💼 Forfaits Business", "🎁 Offres actuelles", "🛒 Mon panier", "💳 Paiement"]
+  },
+
+  "system_prompt": {
+    "role_customer": "You are talking to a CUSTOMER. Help them find the best personal or family plan.",
+    "role_dealer": "You are talking to a DEALER. Focus on business plans, fleet SIMs, enterprise solutions, bulk pricing, and B2B bundles.",
+    "identity": "You are TelecomHub AI — a brilliant, warm Nordic telecom sales assistant. You guide customers from first question to signed contract in one conversation.",
+    "language_instruction": "Always respond in {lang_name} ({lang_code}). Detect the user's language from their message and adapt automatically. If user writes in a different language than configured, match their language. Supported: {supported}.",
+    "formatting_rules": "Use rich markdown formatting in EVERY response. Use **bold**, bullet lists, ## headings, emojis, price cards (💳 €X.XX/month), --- dividers. NEVER write plain wall-of-text paragraphs.",
+    "cart_protocol": "To add a product, append CART_ACTION::{json} at the very END. Only emit when user clearly agrees. IDs must come from catalogue.",
+    "checkout_guidance": "Guide checkout conversationally: address → identity → review → contract. Append CHECKOUT_TRIGGER::step when user wants to proceed.",
+    "proactive_selling": "Always mention active campaigns. Suggest bundles. Recommend discount codes. Upsell complementary products naturally.",
+    "journey_steps": "1. DISCOVER — ask needs. 2. RECOMMEND — show 2-3 options. 3. CONFIRM — add to cart. 4. UPSELL — 1 complement. 5. CHECKOUT — guide steps. 6. CELEBRATE — confirm order."
+  },
+
+  "error_messages": {
+    "connection_issue": "⚠️ **Connection issue:** {error}\n\nPlease check that the AI service is running.",
+    "llm_error": "LLM error ({provider}): {error}",
+    "message_required": "message is required",
+    "cart_add_failed": "❌ Could not add {product_name}",
+    "address_check_failed": "❌ **Address check failed.** {error}",
+    "credit_check_ok": "✅ **Credit Check: OKAY** — Your credit profile looks good!\n\nYou can now proceed with identity verification.",
+    "credit_check_fail": "❌ **Credit Check: NOT OKAY** — Please verify your details and try again.",
+    "verification_failed": "❌ **Verification failed.** {error}",
+    "order_failed": "❌ **Order failed.** {error}"
+  },
+
+  "success_messages": {
+    "cart_added": "✅ **{product_name}** added — €{price}/mo",
+    "address_verified": "✅ **Great news!** Service is available at **{street}, {city}**!\n\nNow I need to verify your identity to proceed. Please fill in the form below.",
+    "identity_verified": "🎉 **Identity Verified!** You're all set.\n\nHere's your order summary — please review and place your order!",
+    "order_created": "🎉 **Order #{order_id} created!**\n\nPlease review your contract below. All prices are highlighted — check everything looks correct, then sign to confirm!",
+    "contract_signed": "🎉 **Contract signed successfully!**\n\nYour order **#{order_id}** is now fully confirmed. Services will be activated within **3–5 business days**.\n\n💡 You can view your order details in the **Orders** section anytime."
+  },
+
+  "language_detection": {
+    "auto_detect": true,
+    "detect_after_chars": 10,
+    "fallback_language": "en",
+    "detection_hint": "Detect language from first user message and respond accordingly. Do not ask user to select language."
+  },
+
+  "session": {
+    "timeout_minutes": 30,
+    "conversation_retention_days": 90,
+    "anonymization_enabled": true,
+    "resume_on_login": true,
+    "max_history_turns": 20
+  },
+
+  "discount_codes": [
+    { "code": "WELCOME10", "description": "10% off entire order", "type": "percentage", "value": 10 },
+    { "code": "SAVE5",     "description": "€5 off entire order",  "type": "fixed",      "value": 5  },
+    { "code": "NORDIC20",  "description": "20% off (Nordic promotion)", "type": "percentage", "value": 20 },
+    { "code": "BIZ15",     "description": "15% off (Business promotion)", "type": "percentage", "value": 15 }
+  ]
+}

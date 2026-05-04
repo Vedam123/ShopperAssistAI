@@ -1,0 +1,115 @@
+{
+  "app": {
+    "name": "Telecom Dealer Application",
+    "version": "1.0.0",
+    "environment": "development"
+  },
+  "database": {
+    "type": "sqlite",
+    "sqlite": {
+      "path": "../db/telecom.db",
+      "echo": false
+    }
+  },
+  "server": {
+    "host": "0.0.0.0",
+    "port": 5000,
+    "debug": true,
+    "cors_origins": [
+      "http://localhost:3000"
+    ]
+  },
+  "jwt": {
+    "secret_key": "CHANGE_ME_IN_PRODUCTION_use_a_long_random_string",
+    "algorithm": "HS256",
+    "access_token_expires_hours": 24
+  },
+  "mock_apis": {
+    "availability_check": {
+      "always_available": true,
+      "delay_ms": 300
+    },
+    "credit_check": {
+      "always_approved": true,
+      "delay_ms": 500
+    }
+  },
+  "llm": {
+    "provider": "ollama",
+    "_comment_provider": "Options: ollama | openai | deepseek | claude",
+    "ollama": {
+      "base_url": "http://localhost:11435",
+      "model": "qwen2.5-coder:3b",
+      "timeout": 600,
+      "_comment_timeout": "Seconds to wait for a response. Increase if your hardware is slow or prompts are large."
+    },
+    "openai": {
+      "base_url": "https://genailab.tcs.in",
+      "model": "genailab-maas-gpt-4o",
+      "api_key": "sk-F8mJqQa6lHM31bAy4pSArQ",
+      "verify_ssl": false
+    },
+    "deepseek": {
+      "api_key": "YOUR_DEEPSEEK_API_KEY",
+      "model": "deepseek-chat",
+      "base_url": "https://api.deepseek.com/v1"
+    },
+    "claude": {
+      "api_key": "YOUR_ANTHROPIC_API_KEY",
+      "model": "claude-sonnet-4-6",
+      "_comment_model": "Options: claude-sonnet-4-6 | claude-opus-4-6 | claude-haiku-4-5-20251001",
+      "max_tokens": 4096
+    }
+  },
+  "ai_assistant": {
+    "supported_languages": [
+      "en",
+      "fi",
+      "sv",
+      "no"
+    ],
+    "_comment_languages": "Add or remove language codes. Supported: en=English, fi=Finnish, sv=Swedish, no=Norwegian, de=German, fr=French, et=Estonian",
+    "language_names": {
+      "en": "English",
+      "fi": "Finnish (Suomi)",
+      "sv": "Swedish (Svenska)",
+      "no": "Norwegian (Norsk)",
+      "de": "German (Deutsch)",
+      "fr": "French (Fran\u00e7ais)",
+      "et": "Estonian (Eesti)"
+    },
+    "max_history_turns": 20,
+    "enable_cart_actions": true,
+    "enable_product_search": true,
+    "store_chat_history": true,
+    "_comment_store_chat_history": "Set to true to persist conversation history per-user in chat_history.db. Set to false to disable DB storage (history still works within a browser session via frontend state)."
+  },
+  "currencies": {
+    "default": "EUR",
+    "supported": [
+      "EUR",
+      "USD",
+      "GBP"
+    ]
+  },
+  "seed_data": {
+    "customer": {
+      "username": "user",
+      "password": "password",
+      "email": "customer@example.com"
+    },
+    "dealer": {
+      "username": "dealer",
+      "password": "password",
+      "email": "dealer@example.com"
+    },
+    "admin": {
+      "username": "admin",
+      "password": "admin123",
+      "email": "admin@example.com"
+    }
+  },
+  "session_timeout_minutes": 30,
+  "conversation_retention_days": 90,
+  "anonymization_enabled": true
+}
